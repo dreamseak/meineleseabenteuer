@@ -1,7 +1,7 @@
 // Book Reading Checklist App
 
 // API Configuration - points to backend
-const API_URL = 'https://meineleseabenteuer.com';
+const API_URL = 'https://meineleseabenteuer-production.up.railway.app';
 // Returns the translated text or the original if translation fails
 async function translateToGerman(text) {
     if (!text || typeof text !== 'string') return text;
