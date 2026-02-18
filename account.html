@@ -48,7 +48,39 @@
             }
         }
 
-        function updateAccountUI() {
+        function buildLoginRegister() {
+            // create two simple forms inside accountArea
+            const area = document.getElementById('accountArea');
+            area.innerHTML = `
+                <div class="account-card">
+                    <div id="loginSection">
+                        <h2>Anmelden</h2>
+                        <div class="form-group">
+                            <input id="loginUser" type="text" placeholder="Benutzername">
+                        </div>
+                        <div class="form-group">
+                            <input id="loginPass" type="password" placeholder="Passwort">
+                        </div>
+                        <button class="btn btn-cta" onclick="loginAccount(document.getElementById('loginUser').value, document.getElementById('loginPass').value)">Anmelden</button>
+                        <p>Kein Konto? <a href="#" onclick="showSection('register');return false;">Registrieren</a></p>
+                    </div>
+                    <div id="registerSection" style="display:none;">
+                        <h2>Registrieren</h2>
+                        <div class="form-group">
+                            <input id="regUser" type="text" placeholder="Benutzername">
+                        </div>
+                        <div class="form-group">
+                            <input id="regPass" type="password" placeholder="Passwort">
+                        </div>
+                        <button class="btn btn-cta" onclick="if(createAccount(document.getElementById('regUser').value, document.getElementById('regPass').value)) showSection('login');">Registrieren</button>
+                        <p>Bereits ein Konto? <a href="#" onclick="showSection('login');return false;">Anmelden</a></p>
+                    </div>
+                </div>
+            `;
+        }
+
+        window.addEventListener('DOMContentLoaded', function() {
+            loadAccount();
             const area = document.getElementById('accountArea');
             if (currentUser) {
                 area.innerHTML = `
@@ -83,48 +115,6 @@
                 buildLoginRegister();
                 showSection('login');
             }
-        }
-
-        // Make it global
-        window.updateAccountUI = updateAccountUI;
-
-        // Make it global
-        window.updateAccountUI = updateAccountUI;
-
-        function buildLoginRegister() {
-            // create two simple forms inside accountArea
-            const area = document.getElementById('accountArea');
-            area.innerHTML = `
-                <div class="account-card">
-                    <div id="loginSection">
-                        <h2>Anmelden</h2>
-                        <div class="form-group">
-                            <input id="loginUser" type="text" placeholder="Benutzername">
-                        </div>
-                        <div class="form-group">
-                            <input id="loginPass" type="password" placeholder="Passwort">
-                        </div>
-                        <button class="btn btn-cta" onclick="loginAccount(document.getElementById('loginUser').value, document.getElementById('loginPass').value)">Anmelden</button>
-                        <p>Kein Konto? <a href="#" onclick="showSection('register');return false;">Registrieren</a></p>
-                    </div>
-                    <div id="registerSection" style="display:none;">
-                        <h2>Registrieren</h2>
-                        <div class="form-group">
-                            <input id="regUser" type="text" placeholder="Benutzername">
-                        </div>
-                        <div class="form-group">
-                            <input id="regPass" type="password" placeholder="Passwort">
-                        </div>
-                        <button class="btn btn-cta" onclick="if(createAccount(document.getElementById('regUser').value, document.getElementById('regPass').value)) showSection('login');">Registrieren</button>
-                        <p>Bereits ein Konto? <a href="#" onclick="showSection('login');return false;">Anmelden</a></p>
-                    </div>
-                </div>
-            `;
-        }
-
-        window.addEventListener('DOMContentLoaded', function() {
-            loadAccount();
-            updateAccountUI();
         });
     </script>
 </body>

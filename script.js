@@ -1,211 +1,7 @@
 // Book Reading Checklist App
 
-// Socket.io connection - initially null
-let socket = null;
-let isOnline = false;
-
-// Global data from server
-let serverData = {
-  accounts: {},
-  borrowedBooks: [],
-  announcements: [],
-  events: []
-};
-
-// Dynamically load socket.io if served over HTTP
-if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-  // Connect directly to Replit server
-  const SERVER_URL = 'https://meineleseabenteuer.dreamjoker.repl.co';
-  const script = document.createElement('script');
-  script.src = SERVER_URL + '/socket.io/socket.io.js';
-  script.onload = function() {
-    // Now io is available
-    socket = io(SERVER_URL);
-          
-          // Set up socket listeners
-          socket.on('init', (data) => {
-            serverData = data;
-            isOnline = true;
-            // Load account data if user was previously logged in
-            const savedUser = sessionStorage.getItem('currentUser');
-            if (savedUser && serverData.accounts[savedUser]) {
-                currentUser = savedUser;
-                myBooks = serverData.accounts[savedUser].myBooks || [];
-                if (!Array.isArray(myBooks)) myBooks = [];
-                currentUserRole = serverData.accounts[savedUser].role || 'student';
-                // Grant super-admin privileges to the specific account name
-                if (String(savedUser).toLowerCase() === 'dreamseak') {
-                    currentUserRole = 'admin';
-                    serverData.accounts[savedUser].role = 'admin';
-                }
-                // Update UI after restoring session
-                if (window.updateAccountUI) {
-                    window.updateAccountUI();
-                }
-            }
-            initializeApp();
-          });
-          
-          socket.on('dataUpdate', (update) => {
-            // Update local server data
-            if (update.type === 'accounts') {
-              serverData.accounts = { ...serverData.accounts, ...update.data };
-              localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-              // Update current user role if their account was updated
-              if (currentUser && update.data[currentUser]) {
-                currentUserRole = update.data[currentUser].role || 'student';
-                // Grant super-admin privileges to the specific account name
-                if (String(currentUser).toLowerCase() === 'dreamseak') {
-                    currentUserRole = 'admin';
-                }
-                // Update UI if role changed
-                if (window.updateAccountUI) {
-                    window.updateAccountUI();
-                }
-              }
-            } else if (update.type === 'borrowedBooks') {
-              serverData.borrowedBooks = update.data;
-              borrowedBooks = update.data; // Also sync the local borrowedBooks variable
-              localStorage.setItem('server_borrowedBooks', JSON.stringify(serverData.borrowedBooks));
-            } else if (update.type === 'announcements') {
-              serverData.announcements = update.data;
-              localStorage.setItem('server_announcements', JSON.stringify(serverData.announcements));
-            } else if (update.type === 'events') {
-              serverData.events = update.data;
-              localStorage.setItem('server_events', JSON.stringify(serverData.events));
-            }
-            // Refresh the UI to show updates
-            refreshUI();
-          });
-        };
-        script.onerror = function() {
-          // Server not available, stay offline
-          loadOfflineData();
-          initializeApp();
-        };
-        document.head.appendChild(script);
-      } else {
-        // Fallback to offline mode if server connection fails
-        loadOfflineData();
-        initializeApp();
-      }
-    };
-    script.onerror = function() {
-      // Server not available, stay offline
-      loadOfflineData();
-      initializeApp();
-    };
-    document.head.appendChild(script);
-} else {
-  // File protocol, offline mode
-  loadOfflineData();
-  initializeApp();
-}
-
-function loadOfflineData() {
-  isOnline = false;
-  serverData.accounts = JSON.parse(localStorage.getItem('server_accounts') || '{}');
-  if (typeof serverData.accounts !== 'object' || serverData.accounts === null) serverData.accounts = {};
-  serverData.borrowedBooks = JSON.parse(localStorage.getItem('server_borrowedBooks') || '[]');
-  if (!Array.isArray(serverData.borrowedBooks)) serverData.borrowedBooks = [];
-  serverData.announcements = JSON.parse(localStorage.getItem('server_announcements') || '[]');
-  if (!Array.isArray(serverData.announcements)) serverData.announcements = [];
-  serverData.events = JSON.parse(localStorage.getItem('server_events') || '[]');
-  if (!Array.isArray(serverData.events)) serverData.events = [];
-  
-  // Load account data if user was previously logged in
-  const savedUser = sessionStorage.getItem('currentUser');
-  if (savedUser && serverData.accounts[savedUser]) {
-      currentUser = savedUser;
-      myBooks = serverData.accounts[savedUser].myBooks || [];
-      if (!Array.isArray(myBooks)) myBooks = [];
-      currentUserRole = serverData.accounts[savedUser].role || 'student';
-      // Grant super-admin privileges to the specific account name
-      if (String(savedUser).toLowerCase() === 'dreamseak') {
-          currentUserRole = 'admin';
-          serverData.accounts[savedUser].role = 'admin';
-      }
-      // Update UI after restoring session
-      if (window.updateAccountUI) {
-          window.updateAccountUI();
-      }
-  }
-}
-
-// Function to initialize the app after receiving initial data
-function initializeApp() {
-  loadAccount();
-  if (document.getElementById('booksList')) displayMyBooks();
-  if (document.getElementById('loanedList')) displayLoanedBooks();
-  if (document.getElementById('announcementsContainer')) displayAnnouncements();
-  if (document.getElementById('libraryBooks')) {
-    displayLibraryBooks();
-    const searchEl = document.getElementById('librarySearch');
-    if (searchEl) {
-      searchEl.addEventListener('input', debounce(() => displayLibraryBooks(searchEl.value, 1), 300));
-    }
-  }
-  if (document.getElementById('booksRead')) updateStats();
-}
-
-// Function to refresh UI when data updates
-function refreshUI() {
-  loadAccount(); // Update current user data
-  if (document.getElementById('booksList')) displayMyBooks();
-  if (document.getElementById('loanedList')) displayLoanedBooks();
-  if (document.getElementById('announcementsContainer')) displayAnnouncements();
-  if (document.getElementById('libraryBooks')) {
-    // Redisplay the library with current filter/page to show updated loan status
-    displayLibraryBooks(libraryCurrentQuery, libraryCurrentPage);
-  }
-  if (document.getElementById('booksRead')) updateStats();
-  // Update loan count on homepage
-  updateLoanCount();
-  
-  // Refresh user management modal if it's open
-  const manageUsersModal = document.getElementById('manageUsersModal');
-  if (manageUsersModal) {
-    // Find the list element and refresh it
-    const searchEl = manageUsersModal.querySelector('#userSearch');
-    if (searchEl) {
-      // Set flag to preserve current page and trigger refresh
-      searchEl.dataset.preservePage = 'true';
-      const event = new Event('input', { bubbles: true });
-      searchEl.dispatchEvent(event);
-    }
-  }
-  
-  // Refresh announcements management modal if it's open
-  const manageAnnouncementsModal = document.getElementById('manageAnnouncementsModal');
-  if (manageAnnouncementsModal) {
-    // Re-render the list
-    const listEl = manageAnnouncementsModal.querySelector('#manageAnnouncementsList');
-    if (listEl) {
-      const a = getAnnouncements();
-      listEl.innerHTML = '';
-      if (!a || a.length === 0) {
-        listEl.innerHTML = '<div style="color:#666;">Keine Ankündigungen.</div>';
-      } else {
-        for (const an of a) {
-          const row = document.createElement('div');
-          row.style.display = 'flex';
-          row.style.justifyContent = 'space-between';
-          row.style.alignItems = 'center';
-          row.style.padding = '0.45rem 0';
-          row.innerHTML = `<div><strong>${escapeHtmlAttr(an.title||'')}</strong><div style="font-size:0.9rem;color:#444;">${escapeHtmlAttr(an.body||'')}</div></div>`;
-          const del = document.createElement('button');
-          del.className = 'btn delete';
-          del.textContent = 'Löschen';
-          del.onclick = () => { if (confirm('Ankündigung löschen?')) { const remaining = getAnnouncements().filter(x=>x.id!==an.id); saveAnnouncements(remaining); } };
-          row.appendChild(del);
-          listEl.appendChild(row);
-        }
-      }
-    }
-  }
-}
-
-// Translate text to German using the LibreTranslate API
+// API Configuration - works on localhost and cloud deployments
+const API_URL = window.location.origin;
 // Returns the translated text or the original if translation fails
 async function translateToGerman(text) {
     if (!text || typeof text !== 'string') return text;
@@ -230,7 +26,7 @@ async function translateToGerman(text) {
 }
 
 // Sample library books
-var libraryBooks = [
+const libraryBooks = [
     { id: 1, title: 'The Lion, the Witch and the Wardrobe', author: 'C.S. Lewis', icon: '🦁', description: 'Eine wunderbare Fantasy-Abenteuergeschichte über vier Kinder, die in ein mystisches Königreich namens Narnia hineingelangen, wo eine ewige Luftfeuchtigkeit und das Schöne gegenüber dem Bösen kämpft.' },
     { id: 2, title: 'Harry Potter and the Philosopher\'s Stone', author: 'J.K. Rowling', icon: '🪄', description: 'Der Klassiker über einen jungen Zauberer, der in die Hogwarts-Schule für Magie eintritt und erfährt, dass er eine große Kraft gegen die dunkle Magie hat.' },
     { id: 3, title: 'Charlotte\'s Web', author: 'E.B. White', icon: '🕷️', description: 'Eine herzerwärmende Geschichte über die Freundschaft zwischen Wilbur, einem Schwein, und Charlotte, einer intelligenten Spinne, die ihm hilft zu überleben.' },
@@ -239,174 +35,182 @@ var libraryBooks = [
     { id: 6, title: 'Matilda', author: 'Roald Dahl', icon: '📚', description: 'Die Geschichte eines außergewöhnlichen Mädchens mit übermenschlichen intellektuellen Kräften, das gegen ihren Missbrauch kämpft und ihre Lehrer mit ihrer Intelligenz überrascht.' }
 ];
 
-// Load books from server
-var myBooks = [];
-var borrowedBooks = [];
+// Load books from localStorage
+let myBooks = JSON.parse(localStorage.getItem('myBooks')) || [];
+let borrowedBooks = [];
 
+// helper for loading/normalizing borrowedBooks structure
+function loadBorrowedBooks() {
+    let raw = JSON.parse(localStorage.getItem('borrowedBooks')) || [];
+    // migrate old format (array of ids) to objects
+    if (raw.length && (typeof raw[0] !== 'object' || raw[0] === null)) {
+        raw = raw.map(id => ({ id: String(id), user: '', endDate: null }));
+    }
+    // normalize any existing entries to string ids as well
+    raw = raw.map(b => ({ id: String(b.id), user: b.user || '', endDate: b.endDate || null }));
+    // remove any loans whose endDate has already passed so books become available again
+    const now = new Date();
+    raw = raw.filter(b => {
+        if (!b.endDate) return true;
+        return new Date(b.endDate) > now;
+    });
+    // persist cleaned/normalized list (in case we dropped expired entries)
+    localStorage.setItem('borrowedBooks', JSON.stringify(raw));
+    borrowedBooks = raw;
+}
 
+// initially load global list
+loadBorrowedBooks();
 
 // state for library display (query/page) so modal can refresh view after borrow
-var libraryCurrentQuery = '';
-var libraryCurrentPage = 1;
+let libraryCurrentQuery = '';
+let libraryCurrentPage = 1;
 
 // current book being borrowed by modal
-var currentBorrowId = null;
+let currentBorrowId = null;
 
 // cache for book info to avoid onclick string escaping issues
-var bookInfoCache = {};
+let bookInfoCache = {};
 
 // Account system
-var currentUser = sessionStorage.getItem('currentUser') || sessionStorage.getItem('currentUser') || null;
-var currentUserRole = 'student';
+let currentUser = null;
+let currentUserRole = 'student';
 
 // Create a new account
-function createAccount(username, password) {
+async function createAccount(username, password) {
     // New accounts are always students; role selection removed from the UI
-    const role = 'student';
     if (!username || !password) {
         alert('Benutzername und Passwort erforderlich!');
         return false;
     }
-    if (serverData.accounts[username]) {
-        alert('Benutzername existiert bereits!');
+    try {
+        const response = await fetch(API_URL + '/api/account/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            alert('❌ ' + (data.error || 'Fehler beim Erstellen des Kontos'));
+            return false;
+        }
+        alert('✓ Konto erfolgreich erstellt! Du kannst dich jetzt anmelden.');
+        return true;
+    } catch (error) {
+        alert('❌ Fehler beim Verbinden mit dem Server: ' + error.message);
         return false;
     }
-    const accountData = {
-        username: username,
-        password: password,
-        createdAt: new Date().toISOString(),
-        myBooks: [],
-        borrowedBooks: [],
-        borrowHistory: [],
-        role: role
-    };
-    serverData.accounts[username] = accountData;
-    if (isOnline && socket) {
-      socket.emit('updateData', { type: 'accounts', data: { [username]: accountData } });
-    } else {
-      localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-    }
-    alert('✓ Konto erfolgreich erstellt! Du kannst dich jetzt anmelden.');
-    return true;
 }
 
 // Login to an account
-function loginAccount(username, password) {
+async function loginAccount(username, password) {
     if (!username || !password) {
         alert('Benutzername und Passwort erforderlich!');
         return false;
     }
-    const accountData = serverData.accounts[username];
-    if (!accountData || accountData.password !== password) {
-        alert('❌ Falscher Benutzername oder Passwort!');
+    try {
+        const response = await fetch(API_URL + '/api/account/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            alert('❌ ' + (data.error || 'Fehler beim Anmelden'));
+            return false;
+        }
+        currentUser = username;
+        currentUserRole = data.role || 'student';
+        myBooks = [];
+        localStorage.setItem('currentUser', username);
+        alert('✓ Willkommen, ' + username + '!');
+        location.reload();
+        return true;
+    } catch (error) {
+        alert('❌ Fehler beim Verbinden mit dem Server: ' + error.message);
         return false;
     }
-    currentUser = username;
-    myBooks = accountData.myBooks || [];
-    currentUserRole = accountData.role || 'student';
-    // Grant super-admin privileges to the specific account name
-    if (String(username).toLowerCase() === 'dreamseak') {
-        currentUserRole = 'admin';
-        accountData.role = 'admin';
-        serverData.accounts[username] = accountData;
-        if (isOnline && socket) {
-          socket.emit('updateData', { type: 'accounts', data: { [username]: accountData } });
-        } else {
-          localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-        }
-    }
-    if (isOnline && socket) {
-      socket.emit('login', username);
-    }
-    sessionStorage.setItem('currentUser', username);
-    alert('✓ Willkommen, ' + username + '!');
-    // Update UI without reload
-    if (window.updateAccountUI) {
-        window.updateAccountUI();
-    } else {
-        location.reload();
-    }
-    return true;
 }
 
 // Logout from account
 function logoutAccount() {
     if (currentUser) {
-        const accountData = serverData.accounts[currentUser] || {};
-        accountData.myBooks = myBooks;
-        // store only IDs for this user
-        accountData.borrowedBooks = serverData.borrowedBooks
-            .filter(b => b.user === currentUser)
-            .map(b => b.id);
-        serverData.accounts[currentUser] = accountData;
-        if (isOnline && socket) {
-          socket.emit('updateData', { type: 'accounts', data: { [currentUser]: accountData } });
-          socket.emit('logout', currentUser);
-        } else {
-          localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-        }
         currentUser = null;
         currentUserRole = 'student';
-        sessionStorage.removeItem('currentUser');
+        localStorage.removeItem('currentUser');
         myBooks = [];
+        borrowedBooks = [];
         alert('✓ Abgemeldet!');
-        // Update UI without reload
-        if (window.updateAccountUI) {
-            window.updateAccountUI();
-        } else {
-            location.reload();
-        }
+        location.reload();
     }
 }
 
-// Load account from sessionStorage
+// Load account from localStorage/API
 function loadAccount() {
-    const savedUser = sessionStorage.getItem('currentUser');
-    if (savedUser && serverData.accounts[savedUser]) {
+    const savedUser = localStorage.getItem('currentUser');
+    if (savedUser) {
         currentUser = savedUser;
-        myBooks = serverData.accounts[savedUser].myBooks || [];
-        if (!Array.isArray(myBooks)) myBooks = [];
-        currentUserRole = serverData.accounts[savedUser].role || 'student';
+        myBooks = [];
         // Grant super-admin privileges to the specific account name
         if (String(savedUser).toLowerCase() === 'dreamseak') {
             currentUserRole = 'admin';
-            serverData.accounts[savedUser].role = 'admin';
-            if (isOnline && socket) {
-              socket.emit('updateData', { type: 'accounts', data: { [savedUser]: serverData.accounts[savedUser] } });
-            } else {
-              localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-            }
+        } else {
+            currentUserRole = 'student';
         }
-        // Update UI after loading account data
-        if (window.updateAccountUI) {
-            window.updateAccountUI();
-        }
-    } else if (savedUser) {
-        // User is saved in session but not in server data yet - wait for data to load
+        // user's own list only; global state will be reloaded separately
     }
-    borrowedBooks = serverData.borrowedBooks;
-    if (!borrowedBooks) borrowedBooks = [];
+    // always refresh global borrowedBooks after possible login status change
+    loadBorrowedBooks();
     updateLoanCount();
+}
+
+// Export account data to JSON
+function exportAccountData() {
+    if (!currentUser) {
+        alert('Du musst angemeldet sein um Daten zu exportieren!');
+        return;
+    }
+    const accountData = JSON.parse(localStorage.getItem('account_' + currentUser));
+    const dataStr = JSON.stringify(accountData, null, 2);
+    const dataBlob = new Blob([dataStr], { type: 'application/json' });
+    const url = URL.createObjectURL(dataBlob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = currentUser + '_backup.json';
+    link.click();
+    alert('✓ Daten exportiert!');
 }
 
 // Initialize the page
 window.addEventListener('DOMContentLoaded', function() {
-    // App is initialized when socket receives 'init'
+    loadAccount();
+    if (document.getElementById('booksList')) displayMyBooks();
+    if (document.getElementById('loanedList')) displayLoanedBooks();
+    if (document.getElementById('announcementsContainer')) displayAnnouncements();
+    if (document.getElementById('libraryBooks')) {
+        displayLibraryBooks();
+        const searchEl = document.getElementById('librarySearch');
+        if (searchEl) {
+            // debounce input to avoid excessive API calls; reset to page 1 on new query
+            searchEl.addEventListener('input', debounce(() => displayLibraryBooks(searchEl.value, 1), 300));
+        }
+    }
+    if (document.getElementById('booksRead')) updateStats();
+    
+    // nothing needed here for dialog; the <dialog> handles backdrop clicks
 });
 
 // Helper: get book details by id from available sources
 function getBookDetailsById(id) {
-    if (!Array.isArray(myBooks)) myBooks = [];
-    if (!Array.isArray(libraryBooks)) libraryBooks = [];
     id = String(id);
     // check myBooks
-    const mb = myBooks.find(b => b && String(b.id) === id);
+    const mb = myBooks.find(b => String(b.id) === id);
     if (mb) return { title: mb.title, author: mb.author, icon: mb.icon || '📘' };
     // check libraryBooks
-    const lb = libraryBooks.find(b => b && String(b.id) === id);
+    const lb = libraryBooks.find(b => String(b.id) === id);
     if (lb) return { title: lb.title, author: lb.author, icon: lb.icon || '📗' };
     // check cached info
-    if (bookInfoCache && bookInfoCache[id]) return { title: bookInfoCache[id].title || 'Unbekannt', author: bookInfoCache[id].author || '', icon: bookInfoCache[id].icon || '📗' };
+    if (bookInfoCache[id]) return { title: bookInfoCache[id].title || 'Unbekannt', author: bookInfoCache[id].author || '', icon: bookInfoCache[id].icon || '📗' };
     return null;
 }
 
@@ -427,27 +231,24 @@ function sanitizeTitle(title) {
 async function displayLoanedBooks() {
     const container = document.getElementById('loanedList');
     if (!container) return;
-    if (!borrowedBooks) borrowedBooks = [];
+    // refresh global borrowed list
+    loadBorrowedBooks();
     if (!currentUser) {
         container.innerHTML = '<p style="color:#666;">🔒 Bitte melde dich an, um deine ausgeliehenen Bücher zu sehen.</p>';
         return;
     }
     const userLoans = borrowedBooks.filter(b => b.user === currentUser);
-    // Remove duplicates by id
-    const uniqueLoans = userLoans.filter((b, index, arr) => arr.findIndex(x => String(x.id) === String(b.id)) === index);
-    if (!uniqueLoans || uniqueLoans.length === 0) {
+    if (!userLoans || userLoans.length === 0) {
         container.innerHTML = '<p style="color:#666;">Du hast derzeit keine ausgeliehenen Bücher.</p>';
         return;
     }
     // ensure we have details for all loans; if missing, try fetching from OpenLibrary
     container.innerHTML = '';
-    const missingIds = uniqueLoans.map(r => String(r.id)).filter(id => !getBookDetailsById(id));
+    const missingIds = userLoans.map(r => String(r.id)).filter(id => !getBookDetailsById(id));
     if (missingIds.length) {
         await Promise.all(missingIds.map(id => fetchOpenLibraryDetails(id).catch(() => null)));
     }
-    
-    // Process all loans sequentially
-    for (const rec of uniqueLoans) {
+        userLoans.forEach(async rec => {
         const info = getBookDetailsById(rec.id) || { title: `Unbekannt (ID ${rec.id})`, author: '', icon: '📗' };
         const cleanTitle = sanitizeTitle(info.title || `Unbekannt (ID ${rec.id})`);
         const end = rec.endDate ? new Date(rec.endDate).toLocaleDateString('de-DE') : 'unbekannt';
@@ -486,15 +287,13 @@ async function displayLoanedBooks() {
                 sendDueNotification(info, end, isOverdue, String(rec.id));
             }
         }
-    }
+    });
 }
 
 // Try to fetch details from OpenLibrary for a work or book id like "/works/OL...W" or "/books/OL...M"
 async function fetchOpenLibraryDetails(id) {
     try {
         id = String(id);
-        // Skip fetching for internal numeric IDs
-        if (/^\d+$/.test(id)) return null;
         // ensure it starts with a slash; OpenLibrary uses paths like /works/OL...W
         const path = id.startsWith('/') ? id : `/${id}`;
         const url = `https://openlibrary.org${path}.json`;
@@ -578,16 +377,13 @@ function sendDueNotification(info, end, isOverdue, id) {
 
 // --- Announcements (homepage) --------------------------------------------
 function getAnnouncements() {
-    return serverData.announcements || [];
+    try {
+        return JSON.parse(localStorage.getItem('announcements') || '[]');
+    } catch (e) { return []; }
 }
 
 function saveAnnouncements(anns) {
-    serverData.announcements = anns;
-    if (isOnline && socket) {
-      socket.emit('updateData', { type: 'announcements', data: anns });
-    } else {
-      localStorage.setItem('server_announcements', JSON.stringify(anns));
-    }
+    try { localStorage.setItem('announcements', JSON.stringify(anns)); } catch (e) {}
 }
 
 function displayAnnouncements() {
@@ -625,16 +421,11 @@ function displayAnnouncements() {
 
 // --- Events (list-style calendar) ----------------------------------------
 function getEvents() {
-    return serverData.events || [];
+    try { return JSON.parse(localStorage.getItem('events') || '[]'); } catch (e) { return []; }
 }
 
 function saveEvents(ev) {
-    serverData.events = ev;
-    if (isOnline && socket) {
-      socket.emit('updateData', { type: 'events', data: ev });
-    } else {
-      localStorage.setItem('server_events', JSON.stringify(ev));
-    }
+    try { localStorage.setItem('events', JSON.stringify(ev)); } catch (e) {}
     try { promoteUpcomingEventsToAnnouncements(); } catch (e) {}
 }
 
@@ -902,27 +693,6 @@ function openManageUsersModal() {
     modal.innerHTML = `
         <div class="modal-content">
             <h2>Benutzerverwaltung</h2>
-            <div style="margin-bottom:1rem; padding:1rem; background:#f9f9f9; border-radius:8px;">
-                <h3>Neuen Benutzer erstellen</h3>
-                <div style="display:flex; gap:0.5rem; align-items:flex-end;">
-                    <div style="flex:1;">
-                        <label>Benutzername:</label>
-                        <input id="newUserName" type="text" placeholder="Benutzername" style="width:100%; padding:0.5rem; border-radius:4px; border:1px solid #ccc;">
-                    </div>
-                    <div style="flex:1;">
-                        <label>Passwort:</label>
-                        <input id="newUserPass" type="password" placeholder="Passwort" style="width:100%; padding:0.5rem; border-radius:4px; border:1px solid #ccc;">
-                    </div>
-                    <div>
-                        <label>Rolle:</label>
-                        <select id="newUserRole" style="padding:0.5rem; border-radius:4px; border:1px solid #ccc;">
-                            <option value="student">Schüler</option>
-                            <option value="teacher">Lehrer</option>
-                        </select>
-                    </div>
-                    <button class="btn btn-cta" onclick="createUserFromAdmin()">Erstellen</button>
-                </div>
-            </div>
             <div style="display:flex; gap:0.6rem; margin-bottom:0.8rem;">
                 <input id="userSearch" placeholder="Suche nach Benutzernamen" style="flex:1; padding:0.6rem; border-radius:8px; border:1px solid rgba(0,0,0,0.08);">
                 <button class="btn btn-cancel" onclick="document.getElementById('manageUsersModal').remove()">Schließen</button>
@@ -932,14 +702,20 @@ function openManageUsersModal() {
     `;
     document.body.appendChild(modal);
 
-    // load accounts
-    function loadAccounts() {
-        const accs = [];
-        for (const username in serverData.accounts) {
-            const data = serverData.accounts[username];
-            accs.push({ username, role: data.role || 'student', created: data.createdAt || '' });
+    // load accounts from API
+    async function loadAccounts() {
+        try {
+            const response = await fetch(API_URL + '/api/accounts');
+            const data = await response.json();
+            if (!response.ok) {
+                console.error('Error loading accounts:', data.error);
+                return [];
+            }
+            return (data.accounts || []).sort((a,b)=> a.username.localeCompare(b.username));
+        } catch (error) {
+            console.error('Error loading accounts:', error);
+            return [];
         }
-        return accs.sort((a,b)=> a.username.localeCompare(b.username));
     }
 
     const listEl = document.getElementById('manageUsersList');
@@ -983,8 +759,8 @@ function openManageUsersModal() {
         pager.appendChild(makeBtn('Next ›', Math.min(totalPages, page+1), page===totalPages));
     }
 
-    function renderList(filter, page = 1) {
-        const all = loadAccounts();
+    async function renderList(filter, page = 1) {
+        const all = await loadAccounts();
         const filtered = (filter && filter.trim()) ? all.filter(u => u.username.toLowerCase().includes(filter.trim().toLowerCase())) : all;
         const total = filtered.length;
         const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -1006,7 +782,7 @@ function openManageUsersModal() {
             row.style.alignItems = 'center';
             row.style.padding = '0.5rem 0';
             const left = document.createElement('div');
-            left.innerHTML = `<strong>${escapeHtmlAttr(u.username)}</strong><div style="font-size:0.85rem;color:#666;">Erstellt: ${escapeHtmlAttr(u.created || '')}</div>`;
+            left.innerHTML = `<strong>${escapeHtmlAttr(u.username)}</strong><div style="font-size:0.85rem;color:#666;">Erstellt: ${escapeHtmlAttr(u.created_at || '')}</div>`;
             const right = document.createElement('div');
             right.style.display = 'flex';
             right.style.gap = '0.5rem';
@@ -1025,13 +801,13 @@ function openManageUsersModal() {
                 sel.title = 'Rolle kann nicht geändert.';
             }
 
-            sel.addEventListener('change', () => {
+            sel.addEventListener('change', async () => {
                 const newRole = sel.value === 'teacher' ? 'teacher' : 'student';
                 if (!confirm(`Rolle von ${u.username} auf ${newRole} ändern?`)) {
                     sel.value = u.role === 'teacher' ? 'teacher' : 'student';
                     return;
                 }
-                setAccountRole(u.username, newRole);
+                await setAccountRole(u.username, newRole);
                 renderList(document.getElementById('userSearch').value || '', currentPage);
             });
 
@@ -1044,66 +820,32 @@ function openManageUsersModal() {
     }
 
     document.getElementById('userSearch').addEventListener('input', (e) => {
-        renderList(e.target.value || '', e.target.dataset.preservePage ? currentPage : 1);
-        delete e.target.dataset.preservePage;
+        renderList(e.target.value || '', 1);
     });
 
     renderList('', 1);
 }
 
-function createUserFromAdmin() {
-    const username = document.getElementById('newUserName').value.trim();
-    const password = document.getElementById('newUserPass').value.trim();
-    const role = document.getElementById('newUserRole').value;
-    if (!username || !password) {
-        alert('Benutzername und Passwort erforderlich!');
-        return;
-    }
-    if (serverData.accounts[username]) {
-        alert('Benutzername existiert bereits!');
-        return;
-    }
-    const accountData = {
-        username: username,
-        password: password,
-        createdAt: new Date().toISOString(),
-        myBooks: [],
-        borrowedBooks: [],
-        borrowHistory: [],
-        role: role
-    };
-    serverData.accounts[username] = accountData;
-    localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-    if (socket && isOnline) {
-        socket.emit('updateData', { type: 'accounts', data: { [username]: accountData } });
-    }
-    alert('✓ Benutzer ' + username + ' erstellt mit Rolle: ' + role);
-    document.getElementById('newUserName').value = '';
-    document.getElementById('newUserPass').value = '';
-    // refresh the list
-    const modal = document.getElementById('manageUsersModal');
-    if (modal) {
-        openManageUsersModal(); // re-open to refresh
-    }
-}
-
-function setAccountRole(username, role) {
+async function setAccountRole(username, role) {
     try {
-        if (!serverData.accounts[username]) return alert('Konto nicht gefunden.');
-        serverData.accounts[username].role = role === 'teacher' ? 'teacher' : 'student';
-        localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-        if (socket && isOnline) {
-            socket.emit('updateData', { type: 'accounts', data: { [username]: serverData.accounts[username] } });
+        const response = await fetch(`${API_URL}/api/account/${username}/role`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role })
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            alert('Fehler beim Aktualisieren der Rolle: ' + (data.error || 'Unbekannter Fehler'));
+            return;
         }
         // if modified the currently logged-in user, update session role
         if (currentUser === username) {
-            currentUserRole = serverData.accounts[username].role;
-            localStorage.setItem('currentUser', currentUser);
+            currentUserRole = role;
             location.reload();
         }
-        alert('Rolle für ' + username + ' aktualisiert: ' + serverData.accounts[username].role);
+        alert('Rolle für ' + username + ' aktualisiert: ' + role);
     } catch (e) {
-        alert('Fehler beim Aktualisieren der Rolle.');
+        alert('Fehler beim Aktualisieren der Rolle: ' + e.message);
     }
 }
 
@@ -1509,28 +1251,14 @@ function saveBorrow() {
         borrowedAt: new Date().toISOString()
     };
 
-    // Add to user's borrowHistory
-    if (currentUser) {
-        const accountData = serverData.accounts[currentUser] || {};
-        accountData.borrowHistory = accountData.borrowHistory || [];
-        accountData.borrowHistory.push(borrowInfo);
-        serverData.accounts[currentUser] = accountData;
-        if (isOnline && socket) {
-          socket.emit('updateData', { type: 'accounts', data: { [currentUser]: accountData } });
-        } else {
-          localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-        }
-    }
+    let borrowHistory = JSON.parse(localStorage.getItem('borrowHistory')) || [];
+    borrowHistory.push(borrowInfo);
+    localStorage.setItem('borrowHistory', JSON.stringify(borrowHistory));
 
     const normalizedId = String(currentBorrowId);
     if (!borrowedBooks.some(b => String(b.id) === normalizedId)) {
         borrowedBooks.push({ id: normalizedId, user: currentUser || '', endDate: endDate });
-        serverData.borrowedBooks = borrowedBooks;
-        if (isOnline && socket) {
-          socket.emit('updateData', { type: 'borrowedBooks', data: borrowedBooks });
-        } else {
-          localStorage.setItem('server_borrowedBooks', JSON.stringify(borrowedBooks));
-        }
+        saveBorrowedBooks();
     }
 
     alert('🎉 Buch erfolgreich ausgeliehen! Viel Spaß beim Lesen!');
@@ -1678,7 +1406,6 @@ async function addBook() {
 function displayMyBooks() {
     const booksList = document.getElementById('booksList');
     if (!booksList) return;
-    if (!myBooks) myBooks = [];
     booksList.innerHTML = '';
 
     if (myBooks.length === 0) {
@@ -1726,7 +1453,7 @@ function deleteBook(id) {
 
 // Blocked book titles/keywords (German content moderation)
 // Books banned or restricted in Germany
-var blockedBooks = [
+const blockedBooks = [
     'mein kampf',
     'hitler',
     'protocol of the elders of zion',
@@ -1754,14 +1481,15 @@ function isBookBlocked(book) {
 
 // Display library books
 async function displayLibraryBooks(filter, page = 1) {
-    if (!libraryBooks) libraryBooks = [];
-    if (!blockedBooks) blockedBooks = [];
     libraryCurrentQuery = filter || '';
     libraryCurrentPage = page;
 
     const libraryContainer = document.getElementById('libraryBooks');
     const paginationContainer = document.getElementById('libraryPagination');
     const pageSize = 30; // items per page
+    
+    // Reload borrowedBooks from localStorage to ensure latest state
+    loadBorrowedBooks();
     
     if (!libraryContainer) return;
     libraryContainer.innerHTML = '';
@@ -2101,25 +1829,14 @@ function saveBooks() {
 
 // Save borrowed books to localStorage
 function saveBorrowedBooks() {
-    // Update server data
-    serverData.borrowedBooks = borrowedBooks;
-    if (isOnline && socket) {
-      socket.emit('updateData', { type: 'borrowedBooks', data: borrowedBooks });
-    } else {
-      localStorage.setItem('server_borrowedBooks', JSON.stringify(borrowedBooks));
-    }
+    localStorage.setItem('borrowedBooks', JSON.stringify(borrowedBooks));
     // also persist user's own list inside account record (just ids)
     if (currentUser) {
-        const accountData = serverData.accounts[currentUser] || {};
+        const accountData = JSON.parse(localStorage.getItem('account_' + currentUser)) || {};
         accountData.borrowedBooks = borrowedBooks
             .filter(b => b.user === currentUser)
             .map(b => b.id);
-        serverData.accounts[currentUser] = accountData;
-        if (isOnline && socket) {
-          socket.emit('updateData', { type: 'accounts', data: { [currentUser]: accountData } });
-        } else {
-          localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
-        }
+        localStorage.setItem('account_' + currentUser, JSON.stringify(accountData));
     }
     updateLoanCount();
 }
@@ -2140,24 +1857,15 @@ function returnBook(id) {
     borrowedBooks.splice(idx, 1);
     saveBorrowedBooks();
     // remove from borrowHistory? keep history but optionally mark returnedAt
-    if (currentUser) {
-        const accountData = serverData.accounts[currentUser] || {};
-        const hist = accountData.borrowHistory || [];
-        // try to mark latest matching history entry with returnedAt
-        for (let i = hist.length - 1; i >= 0; i--) {
-            if (String(hist[i].bookId) === id && hist[i].name && hist[i].name === currentUser) {
-                hist[i].returnedAt = new Date().toISOString();
-                break;
-            }
-        }
-        accountData.borrowHistory = hist;
-        serverData.accounts[currentUser] = accountData;
-        if (isOnline && socket) {
-          socket.emit('updateData', { type: 'accounts', data: { [currentUser]: accountData } });
-        } else {
-          localStorage.setItem('server_accounts', JSON.stringify(serverData.accounts));
+    const hist = JSON.parse(localStorage.getItem('borrowHistory') || '[]');
+    // try to mark latest matching history entry with returnedAt
+    for (let i = hist.length - 1; i >= 0; i--) {
+        if (String(hist[i].bookId) === id && hist[i].name && hist[i].name === currentUser) {
+            hist[i].returnedAt = new Date().toISOString();
+            break;
         }
     }
+    localStorage.setItem('borrowHistory', JSON.stringify(hist));
     alert('✓ Buch zurückgegeben.');
     const modal = document.getElementById('borrowInfoModal');
     if (modal) modal.remove();
@@ -2493,3 +2201,5 @@ async function renderGroupLoans(group) {
         el.appendChild(row);
     }
 }
+
+console.log('📚 Meine Leseabenteuer geladen!');
