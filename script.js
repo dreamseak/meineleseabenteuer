@@ -1,7 +1,7 @@
 // Book Reading Checklist App
 
-// API Configuration - works on localhost and cloud deployments
-const API_URL = window.location.origin;
+// API Configuration - points to backend
+const API_URL = 'https://meineleseabenteuer.com';
 // Returns the translated text or the original if translation fails
 async function translateToGerman(text) {
     if (!text || typeof text !== 'string') return text;
