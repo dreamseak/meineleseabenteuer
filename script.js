@@ -14,24 +14,13 @@ let serverData = {
 
 // Dynamically load socket.io if served over HTTP
 if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-  // Check if we're on static hosting (Netlify, GitHub Pages, etc.) - skip server check
-  const hostname = window.location.hostname;
-  const isStaticHosting = hostname.includes('netlify.app') ||
-                         hostname.includes('github.io') ||
-                         hostname.includes('vercel.app') ||
-                         hostname.includes('surge.sh') ||
-                         hostname === 'localhost' && window.location.port !== '3000'; // Assume local dev without server
-
-  if (!isStaticHosting) {
-    // Check if our server is running by trying to fetch a test endpoint
-    fetch('/test', { method: 'HEAD' })
-      .then(response => {
-        if (response.ok) {
-          const script = document.createElement('script');
-          script.src = '/socket.io/socket.io.js';
-          script.onload = function() {
-            // Now io is available
-            socket = io();
+  // Connect directly to Replit server
+  const SERVER_URL = 'https://meineleseabenteuer.dreamjoker.repl.co';
+  const script = document.createElement('script');
+  script.src = SERVER_URL + '/socket.io/socket.io.js';
+  script.onload = function() {
+    // Now io is available
+    socket = io(SERVER_URL);
           
           // Set up socket listeners
           socket.on('init', (data) => {
@@ -96,21 +85,17 @@ if (window.location.protocol === 'http:' || window.location.protocol === 'https:
         };
         document.head.appendChild(script);
       } else {
-        // Server not available (404 or other non-200 response), stay offline
+        // Fallback to offline mode if server connection fails
         loadOfflineData();
         initializeApp();
       }
-    })
-    .catch(() => {
-      // Fetch failed or not our server, stay offline
+    };
+    script.onerror = function() {
+      // Server not available, stay offline
       loadOfflineData();
       initializeApp();
-    });
-  } else {
-    // Static hosting detected, skip server check and run in offline mode
-    loadOfflineData();
-    initializeApp();
-  }
+    };
+    document.head.appendChild(script);
 } else {
   // File protocol, offline mode
   loadOfflineData();
